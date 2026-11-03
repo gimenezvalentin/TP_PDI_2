@@ -17,7 +17,7 @@ para distingir del fondo
 
 img = cv2.imread('monedas.jpg')
 img_color = cv2.cvtColor(img,cv2.COLOR_BGR2RGB)
-plt.figure(), plt.imshow(img_color), plt.show(block=False)
+plt.figure(), plt.imshow(img), plt.show(block=False)
 
 img_gris = cv2.imread('monedas.jpg',cv2.IMREAD_GRAYSCALE)
 img_th = img_gris > 150
@@ -26,3 +26,44 @@ plt.figure(), plt.imshow(img_th), plt.show(block=False)
 num_labels, labels, st, cen = cv2.connectedComponentsWithStats(img_color, connectivity=8, ltype=cv2.CV_32S)
 
 plt.figure(), plt.imshow(labels), plt.show(block=False)
+
+# ----------------------
+
+def imfillhole_v2(img):
+    img_flood_fill = img.copy().astype("uint8")             # Genero la imagen de salida
+    h, w = img.shape[:2]                                    # Genero una máscara necesaria para cv2.floodFill()
+    mask = np.zeros((h+2, w+2), np.uint8)
+    cv2.floodFill(img_flood_fill, mask, (0,0), 255)         # Relleno o inundo la imagen.
+    img_flood_fill_inv = cv2.bitwise_not(img_flood_fill)    # Tomo el complemento de la imagen inundada --> Obtengo SOLO los huecos rellenos.
+    img_fh = img | img_flood_fill_inv                       # La salida es un OR entre la imagen original y los huecos rellenos.
+    return img_fh
+
+img = cv2.imread('monedas.jpg')
+gris = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+blur = cv2.GaussianBlur(gris, (9,9), 0)
+bordes = cv2.Canny(blur, 0.1*255, 0.3*255)
+k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (21,21))
+dilatada = cv2.dilate(bordes, k)
+rellena = imfillhole_v2(dilatada)
+
+k_open = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (131,131))
+k_close = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (11,11))
+limpia = cv2.morphologyEx(rellena, cv2.MORPH_OPEN, k_open)    # saca restos chicos de fondo (lo que ya hacés)
+limpia = cv2.morphologyEx(limpia, cv2.MORPH_CLOSE, k_close)    # opcional: tapa huecos o muescas en el borde de las monedas
+
+n, labels, stats, cent = cv2.connectedComponentsWithStats(limpia, 8, cv2.CV_32S)
+
+plt.figure(), plt.imshow(bordes, cmap='gray'), plt.show(block=False)
+plt.figure(), plt.imshow(rellena, cmap='gray'), plt.show(block=False)
+plt.figure(), plt.imshow(limpia, cmap='gray'), plt.show(block=False)
+
+# --- Bounding boxes sobre la imagen original ---------------------------------
+img_bb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)        # copia en RGB para dibujar y mostrar con matplotlib
+
+for i in range(1, n):                                # arranco en 1: la etiqueta 0 es el fondo
+    x, y, w, h, area = stats[i]
+    cv2.rectangle(img_bb, (x, y), (x+w, y+h), color=(0,255,0), thickness=10)
+    cv2.putText(img_bb, str(i), (x, y-20), cv2.FONT_HERSHEY_SIMPLEX, 3, (255,0,0), 8)
+    print(f"Objeto {i:2d} --> area: {area}")
+
+plt.figure(), plt.imshow(img_bb), plt.title(f"Objetos detectados: {n-1}"), plt.show(block=False)
