@@ -67,3 +67,67 @@ for i in range(1, n):                                # arranco en 1: la etiqueta
     print(f"Objeto {i:2d} --> area: {area}")
 
 plt.figure(), plt.imshow(img_bb), plt.title(f"Objetos detectados: {n-1}"), plt.show(block=False)
+
+# --- Clasificación ---------------------------------------------------------------
+FP_TH = 0.068       # Fp = A/P^2 --> círculo teórico 0.0796 | cuadrado teórico 0.0625
+TOL = 0.10          # tolerancia relativa para agrupar monedas por área (10%)
+
+img_clasif = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+dados = []          # bounding boxes de los dados, para el punto C
+monedas = []        # una entrada por moneda: [indice, area]
+grupos = []         # una entrada por grupo: lista de áreas de las monedas del grupo
+
+# --- Pasada 1: separo dados y agrupo monedas por área ---------------------------
+for i in range(1, n):
+    x, y, w, h, area = stats[i]
+    obj = (labels == i).astype(np.uint8)
+    cnts, _ = cv2.findContours(obj, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    A = cv2.contourArea(cnts[0])                 #area
+    P = cv2.arcLength(cnts[0], True)             # perimetro
+    fp = A / P**2                                # factor de forma
+    print(f"Objeto {i:2d} --> area: {A:8.0f}  perimetro: {P:6.0f}  Fp: {fp:.4f}")
+
+    if fp < FP_TH:                               # --- Dado (más cerca de 0.0625) ---
+        dados.append((x, y, w, h))
+        continue
+
+    for grupo in grupos:                         # --- Moneda: busco un grupo con área parecida ---
+        area_media = np.mean(grupo)
+        if abs(A - area_media) / area_media <= TOL:
+            grupo.append(A)
+            break
+    else:                                        # ningún grupo la aceptó --> grupo nuevo
+        grupos.append([A])
+    monedas.append([i, A])
+
+# --- Nombro los grupos: ordenados de menor a mayor área --------------------------
+grupos.sort(key=np.mean)
+nombres = ['10 centavos', '1 peso', '50 centavos']
+colores = [(0, 255, 0), (0, 0, 255), (255, 255, 0)]
+print(f"\nGrupos encontrados: {len(grupos)}")
+for k, grupo in enumerate(grupos):
+    print(f"Grupo {k+1}: {len(grupo)} monedas  |  area media: {np.mean(grupo):.0f}  ({min(grupo):.0f} - {max(grupo):.0f})")
+
+# --- Pasada 2: asigno cada moneda a su grupo y dibujo ----------------------------
+conteo = {nombre: 0 for nombre in nombres}
+for i, A in monedas:
+    k = np.argmin([abs(A - np.mean(g)) for g in grupos])    # grupo con área media más cercana
+    tipo, color = nombres[k], colores[k]
+    conteo[tipo] += 1
+    x, y, w, h, _ = stats[i]
+    cv2.rectangle(img_clasif, (x, y), (x+w, y+h), color, 10)
+    cv2.putText(img_clasif, tipo, (x, y-20), cv2.FONT_HERSHEY_SIMPLEX, 2.5, color, 6)
+
+for x, y, w, h in dados:
+    cv2.rectangle(img_clasif, (x, y), (x+w, y+h), (255, 0, 0), 10)
+    cv2.putText(img_clasif, 'dado', (x, y-20), cv2.FONT_HERSHEY_SIMPLEX, 2.5, (255, 0, 0), 6)
+
+print(f"\nDados: {len(dados)}")
+for tipo, cant in conteo.items():
+    print(f"{tipo}: {cant}")
+print(f"Total monedas: {sum(conteo.values())}")
+
+plt.figure(), plt.imshow(img_clasif), plt.title("Clasificación de monedas y dados"), plt.show(block=False)
+
+
+#---Conteo cara superior dados --------------------------------------------------------
