@@ -2,31 +2,6 @@ import cv2
 import numpy as np
 import matplotlib.pyplot as plt
 
-'''
-Solucion propuesta:
-1. Utilizar el cv2.connectedComponentWithStats para la deteccion de objetos
-VENTAJA: ya obtenemos el area que nos permitira diferenciar los objetos
-2. Utilizar la deteccion de contornos
-
-Problemas que fui encontrando:
-1. Cuando cargamos la imagen con 3 canales, si le ponemos un umbral no sirve
-para distingir del fondo
-2. Tampoco serviria el umbralado por el fondo es degradado de negro a blanco
-3. La funcion de deteccion de componentes no funciona con 3 canales
-'''
-
-img = cv2.imread('monedas.jpg')
-img_color = cv2.cvtColor(img,cv2.COLOR_BGR2RGB)
-plt.figure(), plt.imshow(img), plt.show(block=False)
-
-img_gris = cv2.imread('monedas.jpg',cv2.IMREAD_GRAYSCALE)
-img_th = img_gris > 150
-plt.figure(), plt.imshow(img_th), plt.show(block=False)
-
-num_labels, labels, st, cen = cv2.connectedComponentsWithStats(img_color, connectivity=8, ltype=cv2.CV_32S)
-
-plt.figure(), plt.imshow(labels), plt.show(block=False)
-
 # ----------------------
 
 def imfillhole_v2(img):
@@ -68,27 +43,28 @@ for i in range(1, n):                                # arranco en 1: la etiqueta
 
 plt.figure(), plt.imshow(img_bb), plt.title(f"Objetos detectados: {n-1}"), plt.show(block=False)
 
-# --- Clasificación ---------------------------------------------------------------
+# ---------------------------------------------------------------------------------
+# --- Punto B: separo dados y clasifico monedas -----------------------------------
+# ---------------------------------------------------------------------------------
 FP_TH = 0.068       # Fp = A/P^2 --> círculo teórico 0.0796 | cuadrado teórico 0.0625
 TOL = 0.10          # tolerancia relativa para agrupar monedas por área (10%)
 
-img_clasif = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
-dados = []          # bounding boxes de los dados, para el punto C
-monedas = []        # una entrada por moneda: [indice, area]
-grupos = []         # una entrada por grupo: lista de áreas de las monedas del grupo
+dados = []          # cada dado:    {'etiqueta', 'bbox'}
+monedas = []        # cada moneda:  {'etiqueta', 'bbox', 'area', 'tipo'}
+grupos = []         # cada grupo:   lista de áreas de las monedas del grupo
 
 # --- Pasada 1: separo dados y agrupo monedas por área ---------------------------
-for i in range(1, n):
+for i in range(1, n):                            # i = etiqueta del objeto en 'labels'
     x, y, w, h, area = stats[i]
     obj = (labels == i).astype(np.uint8)
     cnts, _ = cv2.findContours(obj, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
-    A = cv2.contourArea(cnts[0])                 #area
+    A = cv2.contourArea(cnts[0])
     P = cv2.arcLength(cnts[0], True)             # perimetro
     fp = A / P**2                                # factor de forma
     print(f"Objeto {i:2d} --> area: {A:8.0f}  perimetro: {P:6.0f}  Fp: {fp:.4f}")
 
     if fp < FP_TH:                               # --- Dado (más cerca de 0.0625) ---
-        dados.append((x, y, w, h))
+        dados.append({'etiqueta': i, 'bbox': (x, y, w, h)})     # <-- guardo la etiqueta
         continue
 
     for grupo in grupos:                         # --- Moneda: busco un grupo con área parecida ---
@@ -98,27 +74,35 @@ for i in range(1, n):
             break
     else:                                        # ningún grupo la aceptó --> grupo nuevo
         grupos.append([A])
-    monedas.append([i, A])
+    monedas.append({'etiqueta': i, 'bbox': (x, y, w, h), 'area': A})
 
 # --- Nombro los grupos: ordenados de menor a mayor área --------------------------
 grupos.sort(key=np.mean)
 nombres = ['10 centavos', '1 peso', '50 centavos']
-colores = [(0, 255, 0), (0, 0, 255), (255, 255, 0)]
+colores = {'10 centavos': (0, 255, 0), '1 peso': (0, 0, 255), '50 centavos': (255, 255, 0)}
+
 print(f"\nGrupos encontrados: {len(grupos)}")
 for k, grupo in enumerate(grupos):
     print(f"Grupo {k+1}: {len(grupo)} monedas  |  area media: {np.mean(grupo):.0f}  ({min(grupo):.0f} - {max(grupo):.0f})")
+if len(grupos) != len(nombres):
+    print(f"ATENCION: se esperaban {len(nombres)} grupos y se encontraron {len(grupos)}. Revisar TOL.")
 
-# --- Pasada 2: asigno cada moneda a su grupo y dibujo ----------------------------
+# --- Pasada 2: asigno cada moneda al grupo de área media más cercana -------------
 conteo = {nombre: 0 for nombre in nombres}
-for i, A in monedas:
-    k = np.argmin([abs(A - np.mean(g)) for g in grupos])    # grupo con área media más cercana
-    tipo, color = nombres[k], colores[k]
-    conteo[tipo] += 1
-    x, y, w, h, _ = stats[i]
-    cv2.rectangle(img_clasif, (x, y), (x+w, y+h), color, 10)
-    cv2.putText(img_clasif, tipo, (x, y-20), cv2.FONT_HERSHEY_SIMPLEX, 2.5, color, 6)
+for moneda in monedas:
+    k = np.argmin([abs(moneda['area'] - np.mean(g)) for g in grupos])
+    moneda['tipo'] = nombres[k]
+    conteo[moneda['tipo']] += 1
 
-for x, y, w, h in dados:
+# --- Resultados B ----------------------------------------------------------------
+img_clasif = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+for moneda in monedas:
+    x, y, w, h = moneda['bbox']
+    color = colores[moneda['tipo']]
+    cv2.rectangle(img_clasif, (x, y), (x+w, y+h), color, 10)
+    cv2.putText(img_clasif, moneda['tipo'], (x, y-20), cv2.FONT_HERSHEY_SIMPLEX, 2.5, color, 6)
+for dado in dados:
+    x, y, w, h = dado['bbox']
     cv2.rectangle(img_clasif, (x, y), (x+w, y+h), (255, 0, 0), 10)
     cv2.putText(img_clasif, 'dado', (x, y-20), cv2.FONT_HERSHEY_SIMPLEX, 2.5, (255, 0, 0), 6)
 
@@ -130,4 +114,62 @@ print(f"Total monedas: {sum(conteo.values())}")
 plt.figure(), plt.imshow(img_clasif), plt.title("Clasificación de monedas y dados"), plt.show(block=False)
 
 
-#---Conteo cara superior dados --------------------------------------------------------
+
+# ---------------------------------------------------------------------------------
+# --- Punto C: valor de la cara superior de cada dado -----------------------------
+# ---------------------------------------------------------------------------------
+FP_PUNTO = 0.06     # Fp = A/P^2: punto visto de frente ~0.071 | punto lateral (elipse/raya) < 0.05
+AREA_MIN = 200      # descarto manchitas de ruido
+
+k_borde = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (15, 15))
+k_ruido = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+img_dados = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+
+for d, dado in enumerate(dados):
+    i = dado['etiqueta']                                         # etiqueta guardada en el punto B
+    x, y, w, h = dado['bbox']
+
+    recorte = gris[y:y+h, x:x+w]                                 # recorto el dado
+    mascara = (labels[y:y+h, x:x+w] == i).astype(np.uint8)       # solo los píxeles de ESTE dado (sin mesa)
+    mascara = cv2.erode(mascara, k_borde).astype(bool)           # me alejo del borde (sombra/mesa)
+    recorte_blur = cv2.GaussianBlur(recorte, (9, 9), 0)
+
+    # Umbral de Otsu calculado SOLO con los píxeles del dado: separa puntos negros del fondo blanco
+    T, _ = cv2.threshold(recorte_blur[mascara], 0, 255, cv2.THRESH_OTSU)
+    puntos = np.uint8((recorte_blur < T) & mascara) * 255
+    puntos = cv2.morphologyEx(puntos, cv2.MORPH_OPEN, k_ruido)   # saco ruido
+    puntos = imfillhole_v2(puntos)                               # relleno los brillos dentro de cada punto
+
+    # Me quedo con los puntos circulares (cara superior)
+    cnts, _ = cv2.findContours(puntos, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    recorte_rgb = cv2.cvtColor(recorte, cv2.COLOR_GRAY2RGB)
+    valor = 0
+    for cnt in cnts:
+        A = cv2.contourArea(cnt)
+        P = cv2.arcLength(cnt, True)
+        if A < AREA_MIN:
+            continue
+        fp = A / P**2
+        es_superior = fp > FP_PUNTO
+        print(f"Dado {d+1} - mancha: area {A:6.0f}  Fp {fp:.4f}  --> {'cara superior' if es_superior else 'lateral'}")
+        cv2.drawContours(recorte_rgb, [cnt], -1, (0, 255, 0) if es_superior else (255, 0, 0), 3)
+        if es_superior:
+            valor += 1
+
+    dado['valor'] = valor                                        # guardo el resultado en el mismo dado
+    print(f"Dado {d+1} (etiqueta {i}): umbral Otsu = {T:.0f}  -->  valor = {valor}\n")
+
+    # Etapas de este dado
+    plt.figure()
+    ax = plt.subplot(131); plt.imshow(recorte, cmap='gray'), plt.title(f"Dado {d+1}"), plt.axis('off')
+    plt.subplot(132, sharex=ax, sharey=ax); plt.imshow(puntos, cmap='gray'), plt.title(f"Otsu (T={T:.0f}) + relleno"), plt.axis('off')
+    plt.subplot(133, sharex=ax, sharey=ax); plt.imshow(recorte_rgb), plt.title(f"Verde: superior | Rojo: lateral --> {valor}"), plt.axis('off')
+    plt.show(block=False)
+
+    cv2.rectangle(img_dados, (x, y), (x+w, y+h), (255, 0, 0), 10)
+    cv2.putText(img_dados, f"Dado: {valor}", (x, y-20), cv2.FONT_HERSHEY_SIMPLEX, 2.5, (255, 0, 0), 6)
+
+# --- Resultados C ----------------------------------------------------------------
+valores = [dado['valor'] for dado in dados]
+print(f"Valores de los dados: {valores}  |  Suma: {sum(valores)}")
+plt.figure(), plt.imshow(img_dados), plt.title("Valor de la cara superior de cada dado"), plt.show(block=False)
