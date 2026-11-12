@@ -2,8 +2,7 @@ import cv2
 import numpy as np
 import matplotlib.pyplot as plt
 
-# ----------------------
-
+# Funcion auxiliar
 def imfillhole_v2(img):
     img_flood_fill = img.copy().astype("uint8")             # Genero la imagen de salida
     h, w = img.shape[:2]                                    # Genero una máscara necesaria para cv2.floodFill()
@@ -13,88 +12,119 @@ def imfillhole_v2(img):
     img_fh = img | img_flood_fill_inv                       # La salida es un OR entre la imagen original y los huecos rellenos.
     return img_fh
 
+# --- Punto A: Deteccion de objetos automatica -----------------------------------
+
+def obtener_objetos(imagen:np.array):
+    img_gris = cv2.cvtColor(imagen, cv2.COLOR_BGR2GRAY)
+    blur = cv2.GaussianBlur(img_gris, (9,9), 0)
+    bordes = cv2.Canny(blur, 0.1*255, 0.3*255)
+    k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (21,21))
+    dilatada = cv2.dilate(bordes, k)
+    rellena = imfillhole_v2(dilatada)
+
+    k_open = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (131,131))
+    k_close = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (11,11))
+    limpia = cv2.morphologyEx(rellena, cv2.MORPH_OPEN, k_open)    # saca restos chicos de fondo (lo que ya hacés)
+    limpia = cv2.morphologyEx(limpia, cv2.MORPH_CLOSE, k_close)    # opcional: tapa huecos o muescas en el borde de las monedas
+
+    n, labels, stats, cent = cv2.connectedComponentsWithStats(limpia, 8, cv2.CV_32S)
+
+    return n, labels, stats, cent, img_gris
+
 img = cv2.imread('monedas.jpg')
-gris = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-blur = cv2.GaussianBlur(gris, (9,9), 0)
-bordes = cv2.Canny(blur, 0.1*255, 0.3*255)
-k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (21,21))
-dilatada = cv2.dilate(bordes, k)
-rellena = imfillhole_v2(dilatada)
+n, labels, stats, cent, img_gris = obtener_objetos(img)
 
-k_open = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (131,131))
-k_close = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (11,11))
-limpia = cv2.morphologyEx(rellena, cv2.MORPH_OPEN, k_open)    # saca restos chicos de fondo (lo que ya hacés)
-limpia = cv2.morphologyEx(limpia, cv2.MORPH_CLOSE, k_close)    # opcional: tapa huecos o muescas en el borde de las monedas
-
-n, labels, stats, cent = cv2.connectedComponentsWithStats(limpia, 8, cv2.CV_32S)
-
-plt.figure(), plt.imshow(bordes, cmap='gray'), plt.show(block=False)
-plt.figure(), plt.imshow(rellena, cmap='gray'), plt.show(block=False)
-plt.figure(), plt.imshow(limpia, cmap='gray'), plt.show(block=False)
+# BORRAR!! - SIRVE PARA VISUALIZAR CAMBIOS
+# plt.figure(), plt.imshow(bordes, cmap='gray'), plt.show(block=False)
+# plt.figure(), plt.imshow(rellena, cmap='gray'), plt.show(block=False)
+# plt.figure(), plt.imshow(limpia, cmap='gray'), plt.show(block=False)
 
 # --- Bounding boxes sobre la imagen original ---------------------------------
-img_bb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)        # copia en RGB para dibujar y mostrar con matplotlib
+img_bb = cv2.cvtColor(img.copy(), cv2.COLOR_BGR2RGB)        # copia en RGB para dibujar y mostrar con matplotlib
 
-for i in range(1, n):                                # arranco en 1: la etiqueta 0 es el fondo
+for i in range(1, n):                                       # arranco en 1: la etiqueta 0 es el fondo
     x, y, w, h, area = stats[i]
     cv2.rectangle(img_bb, (x, y), (x+w, y+h), color=(0,255,0), thickness=10)
     cv2.putText(img_bb, str(i), (x, y-20), cv2.FONT_HERSHEY_SIMPLEX, 3, (255,0,0), 8)
-    print(f"Objeto {i:2d} --> area: {area}")
+    print(f"Objeto {i} --> area: {area}")
 
 plt.figure(), plt.imshow(img_bb), plt.title(f"Objetos detectados: {n-1}"), plt.show(block=False)
 
-# ---------------------------------------------------------------------------------
-# --- Punto B: separo dados y clasifico monedas -----------------------------------
-# ---------------------------------------------------------------------------------
-FP_TH = 0.068       # Fp = A/P^2 --> círculo teórico 0.0796 | cuadrado teórico 0.0625
-TOL = 0.10          # tolerancia relativa para agrupar monedas por área (10%)
+# --- Punto B: separamos dados y clasificamos monedas -----------------------------------
+def separar_dado_moneda(n_labels: int, labels: np.array, stats: np.array):
+    FP_TH = 0.068       # Fp = A/P^2 --> círculo teórico 0.0796 | cuadrado teórico 0.0625
+    TOL = 0.10          # tolerancia relativa para agrupar monedas por área (10%)
 
-dados = []          # cada dado:    {'etiqueta', 'bbox'}
-monedas = []        # cada moneda:  {'etiqueta', 'bbox', 'area', 'tipo'}
-grupos = []         # cada grupo:   lista de áreas de las monedas del grupo
+    dados = []          # cada dado:    {'etiqueta', 'bbox'}
+    monedas = []        # cada moneda:  {'etiqueta', 'bbox', 'area', 'tipo'}
+    grupos = []         # cada grupo:   lista de áreas de las monedas del grupo
 
-# --- Pasada 1: separo dados y agrupo monedas por área ---------------------------
-for i in range(1, n):                            # i = etiqueta del objeto en 'labels'
-    x, y, w, h, area = stats[i]
-    obj = (labels == i).astype(np.uint8)
-    cnts, _ = cv2.findContours(obj, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
-    A = cv2.contourArea(cnts[0])
-    P = cv2.arcLength(cnts[0], True)             # perimetro
-    fp = A / P**2                                # factor de forma
-    print(f"Objeto {i:2d} --> area: {A:8.0f}  perimetro: {P:6.0f}  Fp: {fp:.4f}")
+    # --- separamos dados y agrupo monedas por área ---------------------------
+    for i in range(1, n_labels):                            # i = etiqueta del objeto en 'labels'
+        x, y, w, h, area = stats[i]
+        obj = (labels == i).astype(np.uint8)
+        
+        # BORRAR !! ESTA BUENO PARA VISUALIZAR
+        # if i == 2:
+        #     plt.figure(),plt.imshow(obj),plt.show(block=False)
+        
+        cnts, _ = cv2.findContours(obj, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+        A = cv2.contourArea(cnts[0])
+        P = cv2.arcLength(cnts[0], True)             # perimetro
+        fp = A / P**2                                # factor de forma
+        print(f"Objeto {i:2d} --> area: {A:8.0f}  perimetro: {P:6.0f}  Fp: {fp:.4f}")
 
-    if fp < FP_TH:                               # --- Dado (más cerca de 0.0625) ---
-        dados.append({'etiqueta': i, 'bbox': (x, y, w, h)})     # <-- guardo la etiqueta
-        continue
+        if fp < FP_TH:                               # --- Dado (más cerca de 0.0625) ---
+            dados.append({'etiqueta': i, 'bbox': (x, y, w, h)})     # <-- guardo la etiqueta
+            continue
 
-    for grupo in grupos:                         # --- Moneda: busco un grupo con área parecida ---
-        area_media = np.mean(grupo)
-        if abs(A - area_media) / area_media <= TOL:
-            grupo.append(A)
-            break
-    else:                                        # ningún grupo la aceptó --> grupo nuevo
-        grupos.append([A])
-    monedas.append({'etiqueta': i, 'bbox': (x, y, w, h), 'area': A})
+        for grupo in grupos:                         # --- Moneda: busco un grupo con área parecida ---
+            area_media = np.mean(grupo)
+            if abs(A - area_media) / area_media <= TOL:
+                grupo.append(A)
+                break
+        else:                                        # ningún grupo la aceptó --> grupo nuevo
+            grupos.append([A])
+        monedas.append({'etiqueta': i, 'bbox': (x, y, w, h), 'area': A})
 
-# --- Nombro los grupos: ordenados de menor a mayor área --------------------------
-grupos.sort(key=np.mean)
-nombres = ['10 centavos', '1 peso', '50 centavos']
-colores = {'10 centavos': (0, 255, 0), '1 peso': (0, 0, 255), '50 centavos': (255, 255, 0)}
+    return dados, monedas, grupos
 
-print(f"\nGrupos encontrados: {len(grupos)}")
-for k, grupo in enumerate(grupos):
-    print(f"Grupo {k+1}: {len(grupo)} monedas  |  area media: {np.mean(grupo):.0f}  ({min(grupo):.0f} - {max(grupo):.0f})")
-if len(grupos) != len(nombres):
-    print(f"ATENCION: se esperaban {len(nombres)} grupos y se encontraron {len(grupos)}. Revisar TOL.")
+# --- Nombramos los grupos: ordenados de menor a mayor área --------------------------
+def clasificar_monedas(grupos: list,monedas: list):
 
-# --- Pasada 2: asigno cada moneda al grupo de área media más cercana -------------
-conteo = {nombre: 0 for nombre in nombres}
-for moneda in monedas:
-    k = np.argmin([abs(moneda['area'] - np.mean(g)) for g in grupos])
-    moneda['tipo'] = nombres[k]
-    conteo[moneda['tipo']] += 1
+    grupos.sort(key=np.mean)
+    nombres = ['10 centavos', '1 peso', '50 centavos']
+    colores = {'10 centavos': (0, 255, 0), '1 peso': (0, 0, 255), '50 centavos': (255, 255, 0)}
+
+    print(f"\nGrupos encontrados: {len(grupos)}")
+    for k, grupo in enumerate(grupos):
+        print(f"Grupo {k+1}: {len(grupo)} monedas  |  area media: {np.mean(grupo):.0f}  ({min(grupo):.0f} - {max(grupo):.0f})")
+    if len(grupos) != len(nombres):
+        print(f"ATENCION: se esperaban {len(nombres)} grupos y se encontraron {len(grupos)}. Revisar TOL.")
+
+    # --- asigno cada moneda al grupo de área media más cercana -------------
+    conteo = {nombre: 0 for nombre in nombres}
+    for moneda in monedas:
+        k = np.argmin([abs(moneda['area'] - np.mean(g)) for g in grupos])
+        moneda['tipo'] = nombres[k]
+        conteo[moneda['tipo']] += 1
+
+    return conteo, colores
 
 # --- Resultados B ----------------------------------------------------------------
+img = cv2.imread('monedas.jpg')
+n, labels, stats, cent, img_gris = obtener_objetos(img)
+
+dados, monedas, grupos = separar_dado_moneda(n,labels,stats)
+conteo, colores = clasificar_monedas(grupos, monedas)
+
+# Resumen
+print(f"\nDados: {len(dados)}")
+for tipo, cant in conteo.items():
+    print(f"{tipo}: {cant}")
+print(f"Total monedas: {sum(conteo.values())}")
+
+# Visualizamos dados y tipos de monedas segmentadas.
 img_clasif = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
 for moneda in monedas:
     x, y, w, h = moneda['bbox']
@@ -106,18 +136,11 @@ for dado in dados:
     cv2.rectangle(img_clasif, (x, y), (x+w, y+h), (255, 0, 0), 10)
     cv2.putText(img_clasif, 'dado', (x, y-20), cv2.FONT_HERSHEY_SIMPLEX, 2.5, (255, 0, 0), 6)
 
-print(f"\nDados: {len(dados)}")
-for tipo, cant in conteo.items():
-    print(f"{tipo}: {cant}")
-print(f"Total monedas: {sum(conteo.values())}")
-
 plt.figure(), plt.imshow(img_clasif), plt.title("Clasificación de monedas y dados"), plt.show(block=False)
 
 
-
-# ---------------------------------------------------------------------------------
 # --- Punto C: valor de la cara superior de cada dado -----------------------------
-# ---------------------------------------------------------------------------------
+
 FP_PUNTO = 0.06     # Fp = A/P^2: punto visto de frente ~0.071 | punto lateral (elipse/raya) < 0.05
 AREA_MIN = 200      # descarto manchitas de ruido
 
@@ -129,7 +152,7 @@ for d, dado in enumerate(dados):
     i = dado['etiqueta']                                         # etiqueta guardada en el punto B
     x, y, w, h = dado['bbox']
 
-    recorte = gris[y:y+h, x:x+w]                                 # recorto el dado
+    recorte = img_gris[y:y+h, x:x+w]                             # recorto el dado
     mascara = (labels[y:y+h, x:x+w] == i).astype(np.uint8)       # solo los píxeles de ESTE dado (sin mesa)
     mascara = cv2.erode(mascara, k_borde).astype(bool)           # me alejo del borde (sombra/mesa)
     recorte_blur = cv2.GaussianBlur(recorte, (9, 9), 0)
