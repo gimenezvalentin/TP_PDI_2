@@ -111,3 +111,24 @@ plt.subplot(233, sharex=ax, sharey=ax), plt.imshow(binaria, cmap='gray'), plt.ti
 plt.subplot(234, sharex=ax, sharey=ax), plt.imshow(placa_chars), plt.title(f'Caracteres: {len(chars)}'), plt.axis('off')
 plt.suptitle('Punto B - Segmentación de caracteres')
 plt.show(block=False)
+
+def detectar_patente(gris):
+    """Punto A (2): elige, entre los candidatos, el que tiene más caracteres alineados."""
+    cands, *_ = candidatos_patente(gris)
+    mejor_bbox, mejor_n = None, 0
+    for (x, y, w, h) in cands:
+        chars, *_ = segmentar_caracteres(gris[y:y+h, x:x+w], escala=3, k_tophat=15, alinear=True)
+        if len(chars) == 6:
+            return (x, y, w, h), cands
+            
+        if len(chars) > mejor_n:
+            mejor_bbox, mejor_n = (x, y, w, h), len(chars)
+    return mejor_bbox, cands
+
+# Visualizamos
+img = cv2.imread('img06.png')
+gris = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+
+mejor_bbox, _ = detectar_patente(gris)
+x, y, w, h = mejor_bbox
+plt.figure(), plt.imshow(gris[y:y+h, x:x+w], cmap='gray'), plt.title("Mejor Candidato"), plt.show()
