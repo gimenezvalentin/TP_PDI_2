@@ -58,11 +58,11 @@ def segmentar_caracteres(recorte, escala=1, k_tophat=5, alinear=True, kernels_ap
     alinear:           exige que los caracteres estén a la misma altura (útil para descartar ruido en el punto A).
     kernels_apertura:  se prueban de menor a mayor; se corta apenas se encuentran los 6 caracteres de la patente."""
     if escala != 1:
-        recorte = cv2.resize(recorte, None, fx=escala, fy=escala, interpolation=cv2.INTER_CUBIC)  # U1: resize
+        recorte = cv2.resize(recorte, None, fx=escala, fy=escala, interpolation=cv2.INTER_CUBIC)  # resize
 
     k_th = cv2.getStructuringElement(cv2.MORPH_RECT, (k_tophat, k_tophat))
-    tophat = cv2.morphologyEx(recorte, cv2.MORPH_TOPHAT, k_th)                  # U6 (grises): resalta lo claro y chico
-    _, binaria = cv2.threshold(tophat, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)  # U3: Otsu
+    tophat = cv2.morphologyEx(recorte, cv2.MORPH_TOPHAT, k_th)                  # resalta lo claro y chico
+    _, binaria = cv2.threshold(tophat, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)  # Otsu
 
     H = recorte.shape[0]
     mejor, mejor_apertura = [], binaria
@@ -70,7 +70,7 @@ def segmentar_caracteres(recorte, escala=1, k_tophat=5, alinear=True, kernels_ap
         # Apertura: separa caracteres pegados entre sí o al marco.
         # Kernel chico primero: uno grande rompe los trazos finos de las placas chicas (ej: img12).
         k_o = cv2.getStructuringElement(cv2.MORPH_RECT, (k, k))
-        apertura = cv2.morphologyEx(binaria, cv2.MORPH_OPEN, k_o)               # U6
+        apertura = cv2.morphologyEx(binaria, cv2.MORPH_OPEN, k_o)               
 
         n, labels, stats, _ = cv2.connectedComponentsWithStats(apertura, 4, cv2.CV_32S)
         chars = []
@@ -146,12 +146,35 @@ def detectar_patente(gris):
     return mejor_bbox, cands
 
 # Visualizamos
-img = cv2.imread('img06.png')
+img = cv2.imread('img01.png')
 gris = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
 
-mejor_bbox, _ = detectar_patente(gris)
-x, y, w, h = mejor_bbox
+(x, y, w, h), _ = detectar_patente(gris)
 plt.figure(), plt.imshow(gris[y:y+h, x:x+w], cmap='gray'), plt.title("Mejor Candidato"), plt.show(block=False)
+
+# ---------------------------------------------------------------------------------
+# --- PRUEBAS ------------------------------------------
+# ---------------------------------------------------------------------------------
+
+# Imagen donde falla letra M
+img = cv2.imread('img08.png')
+gris = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+(x, y, w, h), _ = detectar_patente(gris)
+
+chars, placa_esc, tophat, binaria, apertura = segmentar_caracteres(gris[y:y+h,x:x+w], escala=3, k_tophat=15, alinear=False)
+placa_chars = cv2.cvtColor(placa_esc, cv2.COLOR_GRAY2RGB)
+for (cx, cy, cw, ch) in chars:
+    cv2.rectangle(placa_chars, (cx, cy), (cx+cw, cy+ch), (255, 0, 0), 2)
+
+plt.figure()
+ax = plt.subplot(231); plt.imshow(placa_esc, cmap='gray'), plt.title('Placa (x3)'), plt.axis('off')
+plt.subplot(232, sharex=ax, sharey=ax), plt.imshow(tophat, cmap='gray'), plt.title('Top-hat'), plt.axis('off')
+plt.subplot(233, sharex=ax, sharey=ax), plt.imshow(binaria, cmap='gray'), plt.title('Otsu'), plt.axis('off')
+plt.subplot(234, sharex=ax, sharey=ax), plt.imshow(apertura, cmap='gray'), plt.title('Apertura'), plt.axis('off')
+plt.subplot(235, sharex=ax, sharey=ax), plt.imshow(placa_chars), plt.title(f'Caracteres: {len(chars)}'), plt.axis('off')
+plt.suptitle('Segmentación de caracteres')
+plt.show(block=False)
+
 
 # ---------------------------------------------------------------------------------
 # --- Etapas paso a paso para UNA imagen ------------------------------------------
