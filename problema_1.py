@@ -15,7 +15,7 @@ def imfillhole_v2(img):
 # --- Punto A: Deteccion de objetos automatica -----------------------------------
 
 def obtener_objetos(imagen:np.array):
-    img_gris = cv2.cvtColor(imagen, cv2.COLOR_BGR2GRAY)
+    img_gris = cv2.cvtColor(imagen.copy(), cv2.COLOR_BGR2GRAY)
     blur = cv2.GaussianBlur(img_gris, (9,9), 0)
     bordes = cv2.Canny(blur, 0.1*255, 0.3*255)
     k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (21,21))
@@ -23,26 +23,37 @@ def obtener_objetos(imagen:np.array):
     rellena = imfillhole_v2(dilatada)
 
     k_open = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (131,131))
-    k_close = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (11,11))
-    limpia = cv2.morphologyEx(rellena, cv2.MORPH_OPEN, k_open)    # saca restos chicos de fondo (lo que ya hacés)
-    limpia = cv2.morphologyEx(limpia, cv2.MORPH_CLOSE, k_close)    # opcional: tapa huecos o muescas en el borde de las monedas
+    apertura = cv2.morphologyEx(rellena, cv2.MORPH_OPEN, k_open)    # saca restos chicos de fondo
 
-    n, labels, stats, cent = cv2.connectedComponentsWithStats(limpia, 8, cv2.CV_32S)
+    n, labels, stats, cent = cv2.connectedComponentsWithStats(apertura, 8, cv2.CV_32S)
 
-    return n, labels, stats, cent, img_gris
+    etapas = {
+        "img": img_gris,
+        "bordes": bordes,
+        "rellena": rellena,
+        "apertura": apertura
+    }
+
+    return n, labels, stats, etapas
+
+# --- Resultados A ----------------------------------------------------------------
 
 img = cv2.imread('monedas.jpg')
-n, labels, stats, cent, img_gris = obtener_objetos(img)
+n, labels, stats, etapas = obtener_objetos(img)
 
-# BORRAR!! - SIRVE PARA VISUALIZAR CAMBIOS
-# plt.figure(), plt.imshow(bordes, cmap='gray'), plt.show(block=False)
-# plt.figure(), plt.imshow(rellena, cmap='gray'), plt.show(block=False)
-# plt.figure(), plt.imshow(limpia, cmap='gray'), plt.show(block=False)
+# Etapas detección de objetos
+plt.figure()
+ax = plt.subplot(221); plt.imshow(etapas["img"], cmap='gray'), plt.title(f"Imagen Original"), plt.axis('off')
+plt.subplot(222, sharex=ax, sharey=ax); plt.imshow(etapas["bordes"], cmap='gray'), plt.title(f"ETAPA 1: Canny"), plt.axis('off')
+plt.subplot(223, sharex=ax, sharey=ax); plt.imshow(etapas["rellena"], cmap='gray'), plt.title(f"ETAPA 2: Método 'imfillhole'"), plt.axis('off')
+plt.subplot(224, sharex=ax, sharey=ax); plt.imshow(etapas["apertura"], cmap='gray'), plt.title(f"ETAPA 3: Apertura"), plt.axis('off')
+plt.suptitle("Etapas detección de objetos")
+plt.show(block=False)
 
-# --- Bounding boxes sobre la imagen original ---------------------------------
+# Bounding boxes sobre la imagen original
 img_bb = cv2.cvtColor(img.copy(), cv2.COLOR_BGR2RGB)        # copia en RGB para dibujar y mostrar con matplotlib
 
-for i in range(1, n):                                       # arranco en 1: la etiqueta 0 es el fondo
+for i in range(1, n):                                       # la etiqueta 0 es el fondo
     x, y, w, h, area = stats[i]
     cv2.rectangle(img_bb, (x, y), (x+w, y+h), color=(0,255,0), thickness=10)
     cv2.putText(img_bb, str(i), (x, y-20), cv2.FONT_HERSHEY_SIMPLEX, 3, (255,0,0), 8)
@@ -59,14 +70,10 @@ def separar_dado_moneda(n_labels: int, labels: np.array, stats: np.array):
     monedas = []        # cada moneda:  {'etiqueta', 'bbox', 'area', 'tipo'}
     grupos = []         # cada grupo:   lista de áreas de las monedas del grupo
 
-    # --- separamos dados y agrupo monedas por área ---------------------------
+    # separamos dados y agrupo monedas por área
     for i in range(1, n_labels):                            # i = etiqueta del objeto en 'labels'
         x, y, w, h, area = stats[i]
         obj = (labels == i).astype(np.uint8)
-        
-        # BORRAR !! ESTA BUENO PARA VISUALIZAR
-        # if i == 2:
-        #     plt.figure(),plt.imshow(obj),plt.show(block=False)
         
         cnts, _ = cv2.findContours(obj, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
         A = cv2.contourArea(cnts[0])
@@ -102,7 +109,7 @@ def clasificar_monedas(grupos: list,monedas: list):
     if len(grupos) != len(nombres):
         print(f"ATENCION: se esperaban {len(nombres)} grupos y se encontraron {len(grupos)}. Revisar TOL.")
 
-    # --- asigno cada moneda al grupo de área media más cercana -------------
+    # asignamos cada moneda al grupo de área media más cercana
     conteo = {nombre: 0 for nombre in nombres}
     for moneda in monedas:
         k = np.argmin([abs(moneda['area'] - np.mean(g)) for g in grupos])
@@ -113,7 +120,7 @@ def clasificar_monedas(grupos: list,monedas: list):
 
 # --- Resultados B ----------------------------------------------------------------
 img = cv2.imread('monedas.jpg')
-n, labels, stats, cent, img_gris = obtener_objetos(img)
+n, labels, stats, _ = obtener_objetos(img)
 
 dados, monedas, grupos = separar_dado_moneda(n,labels,stats)
 conteo, colores = clasificar_monedas(grupos, monedas)
@@ -140,59 +147,71 @@ plt.figure(), plt.imshow(img_clasif), plt.title("Clasificación de monedas y dad
 
 
 # --- Punto C: valor de la cara superior de cada dado -----------------------------
+def analisis_dado(img: np.array, dados: list[dict]):
+    FP_PUNTO = 0.06     # Fp = A/P^2: punto visto de frente ~0.071 | punto lateral (elipse/raya) < 0.05
+    AREA_MIN = 200      # descartamos manchitas de ruido
 
-FP_PUNTO = 0.06     # Fp = A/P^2: punto visto de frente ~0.071 | punto lateral (elipse/raya) < 0.05
-AREA_MIN = 200      # descarto manchitas de ruido
+    k_borde = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (15, 15))
+    k_ruido = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+    img_dados = cv2.cvtColor(img.copy(), cv2.COLOR_BGR2RGB)   # imagen de salida final
+    img_gris = cv2.cvtColor(img.copy(), cv2.COLOR_BGR2GRAY)   # imagen escala de grises para trabajar
 
-k_borde = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (15, 15))
-k_ruido = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
-img_dados = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+    for d, dado in enumerate(dados):
+        i = dado['etiqueta']                                         # etiqueta guardada en el punto B
+        x, y, w, h = dado['bbox']
 
-for d, dado in enumerate(dados):
-    i = dado['etiqueta']                                         # etiqueta guardada en el punto B
-    x, y, w, h = dado['bbox']
+        recorte = img_gris[y:y+h, x:x+w]                             # recortamos el dado
+        mascara = (labels[y:y+h, x:x+w] == i).astype(np.uint8)       # solo los píxeles de ESTE dado (sin mesa)
+        mascara = cv2.erode(mascara, k_borde).astype(bool)           # nos alejamos del borde (sombra/mesa)
+        recorte_blur = cv2.GaussianBlur(recorte, (9, 9), 0)
 
-    recorte = img_gris[y:y+h, x:x+w]                             # recorto el dado
-    mascara = (labels[y:y+h, x:x+w] == i).astype(np.uint8)       # solo los píxeles de ESTE dado (sin mesa)
-    mascara = cv2.erode(mascara, k_borde).astype(bool)           # me alejo del borde (sombra/mesa)
-    recorte_blur = cv2.GaussianBlur(recorte, (9, 9), 0)
+        # Umbral de Otsu calculado con los píxeles del dado: separa puntos negros del fondo blanco
+        T, _ = cv2.threshold(recorte_blur[mascara], 0, 255, cv2.THRESH_OTSU)
+        puntos = np.uint8((recorte_blur < T) & mascara) * 255
+        puntos = cv2.morphologyEx(puntos, cv2.MORPH_OPEN, k_ruido)   # sacamos ruido
+        puntos = imfillhole_v2(puntos)                               # rellenamos los brillos dentro de cada punto
 
-    # Umbral de Otsu calculado SOLO con los píxeles del dado: separa puntos negros del fondo blanco
-    T, _ = cv2.threshold(recorte_blur[mascara], 0, 255, cv2.THRESH_OTSU)
-    puntos = np.uint8((recorte_blur < T) & mascara) * 255
-    puntos = cv2.morphologyEx(puntos, cv2.MORPH_OPEN, k_ruido)   # saco ruido
-    puntos = imfillhole_v2(puntos)                               # relleno los brillos dentro de cada punto
 
-    # Me quedo con los puntos circulares (cara superior)
-    cnts, _ = cv2.findContours(puntos, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
-    recorte_rgb = cv2.cvtColor(recorte, cv2.COLOR_GRAY2RGB)
-    valor = 0
-    for cnt in cnts:
-        A = cv2.contourArea(cnt)
-        P = cv2.arcLength(cnt, True)
-        if A < AREA_MIN:
-            continue
-        fp = A / P**2
-        es_superior = fp > FP_PUNTO
-        print(f"Dado {d+1} - mancha: area {A:6.0f}  Fp {fp:.4f}  --> {'cara superior' if es_superior else 'lateral'}")
-        cv2.drawContours(recorte_rgb, [cnt], -1, (0, 255, 0) if es_superior else (255, 0, 0), 3)
-        if es_superior:
-            valor += 1
+        # Nos quedamos con los puntos circulares (cara superior)
+        cnts, _ = cv2.findContours(puntos, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+        recorte_rgb = cv2.cvtColor(recorte, cv2.COLOR_GRAY2RGB)
+        valor = 0
+        for cnt in cnts:
+            A = cv2.contourArea(cnt)
+            P = cv2.arcLength(cnt, True)
+            if A < AREA_MIN:
+                continue
+            fp = A / P**2
+            es_superior = fp > FP_PUNTO
+            print(f"Dado {d+1} - mancha: area {A:6.0f}  Fp {fp:.4f}  --> {'cara superior' if es_superior else 'lateral'}")
+            cv2.drawContours(recorte_rgb, [cnt], -1, (0, 255, 0) if es_superior else (255, 0, 0), 3)
+            if es_superior:
+                valor += 1
 
-    dado['valor'] = valor                                        # guardo el resultado en el mismo dado
-    print(f"Dado {d+1} (etiqueta {i}): umbral Otsu = {T:.0f}  -->  valor = {valor}\n")
+        dado['valor'] = valor                                        # guardamos el resultado en el mismo dado
+        print(f"Dado {d+1} (etiqueta {i}): umbral Otsu = {T:.0f}  -->  valor = {valor}\n")
 
-    # Etapas de este dado
-    plt.figure()
-    ax = plt.subplot(131); plt.imshow(recorte, cmap='gray'), plt.title(f"Dado {d+1}"), plt.axis('off')
-    plt.subplot(132, sharex=ax, sharey=ax); plt.imshow(puntos, cmap='gray'), plt.title(f"Otsu (T={T:.0f}) + relleno"), plt.axis('off')
-    plt.subplot(133, sharex=ax, sharey=ax); plt.imshow(recorte_rgb), plt.title(f"Verde: superior | Rojo: lateral --> {valor}"), plt.axis('off')
-    plt.show(block=False)
+        # Etapas de este dado
+        plt.figure()
+        ax = plt.subplot(221); plt.imshow(recorte, cmap='gray'), plt.title(f"Dado {d+1}"), plt.axis('off')
+        plt.subplot(222, sharex=ax, sharey=ax); plt.imshow(mascara, cmap='gray'), plt.title(f"Máscara dado"), plt.axis('off')
+        plt.subplot(223, sharex=ax, sharey=ax); plt.imshow(puntos, cmap='gray'), plt.title(f"Otsu (T={T:.0f}) + relleno"), plt.axis('off')
+        plt.subplot(224, sharex=ax, sharey=ax); plt.imshow(recorte_rgb), plt.title(f"Verde: superior | Rojo: lateral --> {valor}"), plt.axis('off')
+        plt.suptitle("Etapas de Análisis dado")
+        plt.show(block=False)
 
-    cv2.rectangle(img_dados, (x, y), (x+w, y+h), (255, 0, 0), 10)
-    cv2.putText(img_dados, f"Dado: {valor}", (x, y-20), cv2.FONT_HERSHEY_SIMPLEX, 2.5, (255, 0, 0), 6)
+        cv2.rectangle(img_dados, (x, y), (x+w, y+h), (255, 0, 0), 10)
+        cv2.putText(img_dados, f"Dado: {valor}", (x, y-20), cv2.FONT_HERSHEY_SIMPLEX, 2.5, (255, 0, 0), 6)
+
+    return dados, img_dados
 
 # --- Resultados C ----------------------------------------------------------------
+img = cv2.imread('monedas.jpg')
+n, labels, stats, _ = obtener_objetos(img)
+dados, monedas, grupos = separar_dado_moneda(n,labels,stats)
+
+dados, img_dados = analisis_dado(img, dados)
+
 valores = [dado['valor'] for dado in dados]
-print(f"Valores de los dados: {valores}  |  Suma: {sum(valores)}")
+print(f"Valores de los dados: {valores}")
 plt.figure(), plt.imshow(img_dados), plt.title("Valor de la cara superior de cada dado"), plt.show(block=False)
