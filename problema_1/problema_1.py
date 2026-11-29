@@ -3,6 +3,10 @@ import numpy as np
 import matplotlib.pyplot as plt
 import os
 
+# ---------------------------------------------------------------------------------
+# --- Problema 1: Detección y clasificación de monedas y dados --------------------
+# ---------------------------------------------------------------------------------
+
 # --- Rutas de entrada y salida ---------------------------------------------------
 if "__file__" in globals():
     base_dir = os.path.dirname(os.path.abspath(__file__))
@@ -232,7 +236,9 @@ valores = [dado['valor'] for dado in dados]
 print(f"Valores de los dados: {valores}")
 plt.figure(), plt.imshow(img_dados), plt.title("Valor de la cara superior de cada dado"), plt.show(block=False)
 
-# --- Guardamos imágenes resultantes en 'problema_1/output' ---------------------
+# ---------------------------------------------------------------------------------
+# --- Guardamos imágenes resultantes en 'problema_1/output' -----------------------
+# ---------------------------------------------------------------------------------
 
 # Punto A: etapas de detección (escala de grises, se guardan directo)
 cv2.imwrite(os.path.join(output_dir, "A_imagen_gris.png"), etapas["img"])

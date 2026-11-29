@@ -1,6 +1,21 @@
 import cv2
 import numpy as np
 import matplotlib.pyplot as plt
+import os
+
+# --- Rutas de entrada y salida ---------------------------------------------------
+if "__file__" in globals():
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+else:
+    base_dir = os.path.abspath("problema_2") if os.path.exists("problema_2") else os.getcwd()
+
+input_dir = os.path.join(base_dir, "input")
+output_dir = os.path.join(base_dir, "output")
+os.makedirs(output_dir, exist_ok=True)
+
+def ruta_input(nombre_imagen: str) -> str:
+    """Devuelve la ruta completa de una imagen dentro de la carpeta 'input'."""
+    return os.path.join(input_dir, nombre_imagen)
 
 # ---------------------------------------------------------------------------------
 # --- Problema 2: detección de patentes y segmentación de caracteres --------------
@@ -19,10 +34,10 @@ def candidatos_patente(gris):
     grad_x = cv2.convertScaleAbs(grad_x)                                        # abs() + casting a uint8
     _, bordes = cv2.threshold(grad_x, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)  # umbral de Otsu
 
-    k_h = cv2.getStructuringElement(cv2.MORPH_RECT, (15, 3))                    # rectángulo HORIZONTAL...
-    cerrada = cv2.morphologyEx(bordes, cv2.MORPH_CLOSE, k_h)                    # ...une los caracteres en un bloque
+    k_h = cv2.getStructuringElement(cv2.MORPH_RECT, (15, 3))                    # rectángulo HORIZONTAL -> une los caracteres en un bloque
+    cerrada = cv2.morphologyEx(bordes, cv2.MORPH_CLOSE, k_h)                    
     k_o = cv2.getStructuringElement(cv2.MORPH_RECT, (9, 9))
-    limpia = cv2.morphologyEx(cerrada, cv2.MORPH_OPEN, k_o)                     # saco líneas finas y ruido
+    limpia = cv2.morphologyEx(cerrada, cv2.MORPH_OPEN, k_o)                     # sacamos líneas finas y ruido
 
     n, labels, stats, _ = cv2.connectedComponentsWithStats(limpia, 8, cv2.CV_32S)  
     cands = []
@@ -34,7 +49,7 @@ def candidatos_patente(gris):
 
 
 # Visualizamos los candidatos
-img = cv2.imread('img01.png')
+img = cv2.imread(ruta_input('img01.png'))
 gris = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
 cands, grad_x, bordes, cerrada, limpia = candidatos_patente(gris)
 
@@ -61,8 +76,8 @@ def segmentar_caracteres(recorte, escala=1, k_tophat=5, alinear=True, kernels_ap
         recorte = cv2.resize(recorte, None, fx=escala, fy=escala, interpolation=cv2.INTER_CUBIC)  # resize
 
     k_th = cv2.getStructuringElement(cv2.MORPH_RECT, (k_tophat, k_tophat))
-    tophat = cv2.morphologyEx(recorte, cv2.MORPH_TOPHAT, k_th)                  # resalta lo claro y chico
-    _, binaria = cv2.threshold(tophat, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)  # Otsu
+    tophat = cv2.morphologyEx(recorte, cv2.MORPH_TOPHAT, k_th)                          # resalta lo claro y chico
+    _, binaria = cv2.threshold(tophat, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)     # Otsu
 
     H = recorte.shape[0]
     mejor, mejor_apertura = [], binaria
@@ -99,22 +114,20 @@ def segmentar_caracteres(recorte, escala=1, k_tophat=5, alinear=True, kernels_ap
 # Probamos en una patente seleccionada
 
 ## Patente 1
-img = cv2.imread('img01.png')
+img = cv2.imread(ruta_input('img01.png'))
 gris = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
 cands, grad_x, bordes, cerrada, limpia = candidatos_patente(gris)
 
 patente_1 = cands[3] # seleccionamos patente
 x,y,w,h = patente_1
-#plt.figure(), plt.subplot(111), plt.imshow(gris[y:y+h,x:x+w], cmap='gray'), plt.title(f'Patente 1'), plt.show()
 
 ## Patente 3
-img = cv2.imread('img03.png')
+img = cv2.imread(ruta_input('img03.png'))
 gris = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
 cands, grad_x, bordes, cerrada, limpia = candidatos_patente(gris)
 
 patente_3 = cands[2] # seleccionamos patente
 x,y,w,h = patente_3
-#plt.figure(), plt.imshow(gris[y:y+h,x:x+w], cmap='gray'), plt.title(f'Patente 3'), plt.show()
 
 ## Visualizamos
 
@@ -146,18 +159,22 @@ def detectar_patente(gris):
     return mejor_bbox, cands
 
 # Visualizamos
-img = cv2.imread('img01.png')
-gris = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+plt.figure()
+for k in range(1, 13):
+    img = cv2.imread(ruta_input(f'img{k:02d}.png'))
+    gris = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
 
-(x, y, w, h), _ = detectar_patente(gris)
-plt.figure(), plt.imshow(gris[y:y+h, x:x+w], cmap='gray'), plt.title("Mejor Candidato"), plt.show(block=False)
+    (x, y, w, h), _ = detectar_patente(gris)
+    plt.subplot(3, 4, k), plt.imshow(gris[y:y+h, x:x+w], cmap='gray'), plt.title(f"Patente {k:02d}")
+plt.suptitle("Mejores candidatos")
+plt.show(block=False)
 
 # ---------------------------------------------------------------------------------
-# --- PRUEBAS ------------------------------------------
+# --- PRUEBAS (BORRAR) ------------------------------------------
 # ---------------------------------------------------------------------------------
 
 # Imagen donde falla letra M
-img = cv2.imread('img08.png')
+img = cv2.imread(ruta_input('img08.png'))
 gris = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
 (x, y, w, h), _ = detectar_patente(gris)
 
@@ -176,11 +193,9 @@ plt.suptitle('Segmentación de caracteres')
 plt.show(block=False)
 
 
-# ---------------------------------------------------------------------------------
 # --- Etapas paso a paso para UNA imagen ------------------------------------------
-# ---------------------------------------------------------------------------------
 
-img = cv2.imread('img01.png')
+img = cv2.imread(ruta_input('img01.png'))
 gris = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
 
 # --- Punto A ---
@@ -219,13 +234,12 @@ plt.subplot(235, sharex=ax, sharey=ax), plt.imshow(placa_chars), plt.title(f'Car
 plt.suptitle('Punto B - Segmentación de caracteres')
 plt.show(block=False)
 
-# ---------------------------------------------------------------------------------
 # --- Resultado sobre las 12 imágenes ---------------------------------------------
-# ---------------------------------------------------------------------------------
+
 fig_a = plt.figure()
 fig_b = plt.figure()
 for k in range(1, 13):
-    img = cv2.imread(f'img{k:02d}.png')
+    img = cv2.imread(ruta_input(f'img{k:02d}.png'))
     gris = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
 
     # --- Punto A ---
@@ -253,3 +267,59 @@ for k in range(1, 13):
 plt.figure(fig_a.number), plt.suptitle('Punto A - Patentes detectadas')
 plt.figure(fig_b.number), plt.suptitle('Punto B - Caracteres segmentados')
 plt.show(block=False)
+
+# ---------------------------------------------------------------------------------
+# --- Guardamos imágenes resultantes en 'problema_2/output' ---------------------
+# ---------------------------------------------------------------------------------
+
+# Etapas paso a paso de UNA imagen (img01)
+img = cv2.imread(ruta_input('img01.png'))
+gris = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+cands, grad_x, bordes, cerrada, limpia = candidatos_patente(gris)
+bbox, _ = detectar_patente(gris)
+x, y, w, h = bbox
+
+img_cands = img.copy()                                                          # BGR: se guarda directo con cv2
+for (cx, cy, cw, ch) in cands:
+    cv2.rectangle(img_cands, (cx, cy), (cx+cw, cy+ch), (0, 0, 255), 2)          
+cv2.rectangle(img_cands, (x, y), (x+w, y+h), (0, 255, 0), 3)                    
+
+chars, placa_esc, tophat, binaria, apertura = segmentar_caracteres(gris[y:y+h, x:x+w], escala=3, k_tophat=15, alinear=False)
+
+cv2.imwrite(os.path.join(output_dir, "img01_A1_sobel_x.png"), grad_x)
+cv2.imwrite(os.path.join(output_dir, "img01_A2_otsu.png"), bordes)
+cv2.imwrite(os.path.join(output_dir, "img01_A3_clausura.png"), cerrada)
+cv2.imwrite(os.path.join(output_dir, "img01_A4_apertura.png"), limpia)
+cv2.imwrite(os.path.join(output_dir, "img01_A5_candidatos.png"), img_cands)
+cv2.imwrite(os.path.join(output_dir, "img01_B1_tophat.png"), tophat)
+cv2.imwrite(os.path.join(output_dir, "img01_B2_otsu.png"), binaria)
+cv2.imwrite(os.path.join(output_dir, "img01_B3_apertura.png"), apertura)
+
+# Resultado final de cada una de las 12 imágenes
+for k in range(1, 13):
+    img = cv2.imread(ruta_input(f'img{k:02d}.png'))
+    gris = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+
+    bbox, _ = detectar_patente(gris)
+    if bbox is None:
+        print(f"img{k:02d}: no se encontró la patente, no se guarda")
+        continue
+    x, y, w, h = bbox
+
+    # Punto A: patente detectada sobre la imagen original
+    img_patente = img.copy()
+    cv2.rectangle(img_patente, (x, y), (x+w, y+h), (0, 255, 0), 3)
+    cv2.imwrite(os.path.join(output_dir, f"img{k:02d}_A_patente.png"), img_patente)
+
+    # Punto B: caracteres segmentados sobre la placa (x3)
+    chars, placa_esc, *_ = segmentar_caracteres(gris[y:y+h, x:x+w], escala=3, k_tophat=15, alinear=False)
+    placa_chars = cv2.cvtColor(placa_esc, cv2.COLOR_GRAY2BGR)
+    for (cx, cy, cw, ch) in chars:
+        cv2.rectangle(placa_chars, (cx, cy), (cx+cw, cy+ch), (0, 0, 255), 2)    # rojo en BGR
+    cv2.imwrite(os.path.join(output_dir, f"img{k:02d}_B_caracteres.png"), placa_chars)
+
+# Figuras resumen de las 12 imágenes (las de matplotlib)
+fig_a.savefig(os.path.join(output_dir, "resumen_A_patentes.png"), dpi=150, bbox_inches='tight')
+fig_b.savefig(os.path.join(output_dir, "resumen_B_caracteres.png"), dpi=150, bbox_inches='tight')
+
+print(f"\nImágenes guardadas en: {output_dir}")

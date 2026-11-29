@@ -1,0 +1,8 @@
+# Imágenes generadas por los scripts
+problema_*/output/
+
+# Entorno y editor
+.vscode
+.venv
+venv
+__pycache__/
