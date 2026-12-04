@@ -94,13 +94,14 @@ def segmentar_caracteres(recorte, escala=1, k_tophat=5, alinear=True, kernels_ap
             if REL_CARACTER[0] <= h/w <= REL_CARACTER[1] and 0.25*H <= h <= 0.8*H and area >= 10 * escala**2:
                 chars.append((x, y, w, h))
 
-        # NO ESTÁ EN LAS UNIDADES: agrupamiento de caracteres (altura parecida ±20%, y opcionalmente alineados).
+        # Agrupamiento de caracteres (altura parecida ±20%, y opcionalmente alineados)
+        # Los 6 caracteres de una patente tienen casi la misma altura (y están a la misma altura en la placa).
         grupo_max = []
         for c in chars:
-            grupo = [d for d in chars
-                     if abs(d[3] - c[3]) <= 0.2*c[3]
-                     and (not alinear or abs((d[1] + d[3]/2) - (c[1] + c[3]/2)) <= 0.3*c[3])]
-            if len(grupo) > len(grupo_max):
+            grupo = [d for d in chars                                                           # Recorremos todas las componentes
+                     if abs(d[3] - c[3]) <= 0.2*c[3]                                            # nos quedamos con las de altura (h = índice 3, c[3]) a ±20% de la de c
+                     and (not alinear or abs((d[1] + d[3]/2) - (c[1] + c[3]/2)) <= 0.3*c[3])]   # si alinear=False, alcanza con la altura (placas inclinadas)
+            if len(grupo) > len(grupo_max):                                                     # si alinear=True, además el centro vertical (y + h/2) de d
                 grupo_max = grupo
 
         if len(grupo_max) > len(mejor):
@@ -167,29 +168,6 @@ for k in range(1, 13):
     (x, y, w, h), _ = detectar_patente(gris)
     plt.subplot(3, 4, k), plt.imshow(gris[y:y+h, x:x+w], cmap='gray'), plt.title(f"Patente {k:02d}")
 plt.suptitle("Mejores candidatos")
-plt.show(block=False)
-
-# ---------------------------------------------------------------------------------
-# --- PRUEBAS (BORRAR) ------------------------------------------
-# ---------------------------------------------------------------------------------
-
-# Imagen donde falla letra M
-img = cv2.imread(ruta_input('img08.png'))
-gris = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-(x, y, w, h), _ = detectar_patente(gris)
-
-chars, placa_esc, tophat, binaria, apertura = segmentar_caracteres(gris[y:y+h,x:x+w], escala=3, k_tophat=15, alinear=False)
-placa_chars = cv2.cvtColor(placa_esc, cv2.COLOR_GRAY2RGB)
-for (cx, cy, cw, ch) in chars:
-    cv2.rectangle(placa_chars, (cx, cy), (cx+cw, cy+ch), (255, 0, 0), 2)
-
-plt.figure()
-ax = plt.subplot(231); plt.imshow(placa_esc, cmap='gray'), plt.title('Placa (x3)'), plt.axis('off')
-plt.subplot(232, sharex=ax, sharey=ax), plt.imshow(tophat, cmap='gray'), plt.title('Top-hat'), plt.axis('off')
-plt.subplot(233, sharex=ax, sharey=ax), plt.imshow(binaria, cmap='gray'), plt.title('Otsu'), plt.axis('off')
-plt.subplot(234, sharex=ax, sharey=ax), plt.imshow(apertura, cmap='gray'), plt.title('Apertura'), plt.axis('off')
-plt.subplot(235, sharex=ax, sharey=ax), plt.imshow(placa_chars), plt.title(f'Caracteres: {len(chars)}'), plt.axis('off')
-plt.suptitle('Segmentación de caracteres')
 plt.show(block=False)
 
 

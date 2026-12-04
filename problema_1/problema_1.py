@@ -32,6 +32,19 @@ def imfillhole_v2(img):
 # --- Punto A: Deteccion de objetos automatica -----------------------------------
 
 def obtener_objetos(imagen:np.array):
+    """
+    Detecta automáticamente los objetos (monedas y dados) de la imagen.
+
+    Pasos: escala de grises --> suavizado Gaussiano --> bordes con Canny --> dilatación
+    (cierra los contornos) --> relleno de huecos --> apertura con un kernel grande
+    (elimina restos del fondo) --> componentes conectadas.
+
+    imagen: imagen original en BGR.
+
+    Devuelve: n (cantidad de etiquetas, incluido el fondo), labels, stats y un
+    diccionario 'etapas' con las imágenes intermedias para visualizar.
+    """
+
     img_gris = cv2.cvtColor(imagen.copy(), cv2.COLOR_BGR2GRAY)
     blur = cv2.GaussianBlur(img_gris, (9,9), 0)
     bordes = cv2.Canny(blur, 0.1*255, 0.3*255)
@@ -83,6 +96,16 @@ plt.figure(), plt.imshow(img_bb), plt.title(f"Objetos detectados: {n-1}"), plt.s
 
 # --- Punto B: separamos dados y clasificamos monedas -----------------------------------
 def separar_dado_moneda(n_labels: int, labels: np.array, stats: np.array):
+    """
+    Separa los dados de las monedas y agrupa las monedas por área.
+
+    Cada moneda se suma al grupo cuya área media difiera menos del TOL (10%);
+    si ningún grupo la acepta, arranca un grupo nuevo.
+
+    Devuelve: lista de dados (etiqueta, bbox), lista de monedas (etiqueta, bbox, área)
+    y la lista de grupos (áreas de las monedas de cada grupo).
+    """
+
     FP_TH = 0.068       # Fp = A/P^2 --> círculo teórico 0.0796 | cuadrado teórico 0.0625
     TOL = 0.10          # tolerancia relativa para agrupar monedas por área (10%)
 
@@ -118,7 +141,14 @@ def separar_dado_moneda(n_labels: int, labels: np.array, stats: np.array):
 
 # --- Nombramos los grupos: ordenados de menor a mayor área --------------------------
 def clasificar_monedas(grupos: list,monedas: list):
+    """
+    Asigna un tipo a cada moneda y cuenta cuántas hay de cada uno.
 
+    Ordena los grupos por área media (de menor a mayor) y los nombra
+    10 centavos, 1 peso y 50 centavos.
+
+    Devuelve: conteo por tipo de moneda y el diccionario de colores para dibujar.
+    """
     grupos.sort(key=np.mean)
     nombres = ['10 centavos', '1 peso', '50 centavos']
     colores = {'10 centavos': (0, 255, 0), '1 peso': (0, 0, 255), '50 centavos': (255, 255, 0)}
@@ -168,6 +198,14 @@ plt.figure(), plt.imshow(img_clasif), plt.title("Clasificación de monedas y dad
 
 # --- Punto C: valor de la cara superior de cada dado -----------------------------
 def analisis_dado(img: np.array, dados: list[dict]):
+    """
+    Determina el valor de la cara superior de cada dado.
+    
+    Muestra las etapas de cada dado y guarda el resultado en dado['valor'].
+    
+    Devuelve: la lista de dados con su valor y la imagen RGB con los dados marcados.
+    """
+
     FP_PUNTO = 0.06     # Fp = A/P^2: punto visto de frente ~0.071 | punto lateral (elipse/raya) < 0.05
     AREA_MIN = 200      # descartamos manchitas de ruido
 
